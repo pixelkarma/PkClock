@@ -244,11 +244,10 @@ fun Track(
 }
 
 @Composable
-fun RingScreen(store: Store, a: Alarm) {
+fun RingScreen(store: Store, a: Alarm, onDismiss: () -> Unit, onSnooze: () -> Unit) {
     val time = now()
     val ctx = LocalContext.current
     var angle by remember { mutableFloatStateOf(0f) }
-    fun dismiss() = store.change(a, a.complete(ZonedDateTime.now()))
     val accessible =
         ctx.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
             .isTouchExplorationEnabled
@@ -273,10 +272,10 @@ fun RingScreen(store: Store, a: Alarm) {
             contentAlignment = Alignment.Center,
         ) {
             Face(store, time, Modifier.fillMaxSize(.88f), false)
-            Track(Modifier.matchParentSize(), angle, true, { angle = it }, ::dismiss)
+            Track(Modifier.matchParentSize(), angle, true, { angle = it }, onDismiss)
             if (a.snoozeMinutes > 0)
                 Button(
-                    onClick = { store.change(a, a.snoozed(System.currentTimeMillis())) },
+                    onClick = onSnooze,
                     modifier = Modifier.fillMaxSize(.42f),
                     shape = CircleShape,
                     contentPadding = PaddingValues(0.dp),
@@ -290,6 +289,6 @@ fun RingScreen(store: Store, a: Alarm) {
                 "${a.alert.limit-a.snoozes} snoozes left",
                 style = MaterialTheme.typography.bodySmall,
             )
-        if (accessible) TextButton(onClick = ::dismiss) { Text("Dismiss alarm") }
+        if (accessible) TextButton(onClick = onDismiss) { Text("Dismiss alarm") }
     }
 }

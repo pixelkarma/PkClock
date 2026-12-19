@@ -22,6 +22,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.LifecycleStartEffect
 import java.time.*
 import java.time.format.DateTimeFormatter
 import kotlin.math.*
@@ -147,10 +150,53 @@ fun Range(label: String, value: Int, range: IntRange, unit: String, change: (Int
 }
 
 @Composable
-fun Options(a: Alert, set: (Alert) -> Unit) {
+private fun AlarmPreview(store: Store, alarm: Alarm, close: () -> Unit) {
     val ctx = LocalContext.current
+    var playing by remember { mutableStateOf(true) }
     val playback = remember { Playback(ctx) }
-    DisposableEffect(Unit) { onDispose { playback.stop() } }
+    Dialog(
+        onDismissRequest = {},
+        properties =
+            DialogProperties(
+                usePlatformDefaultWidth = false,
+                dismissOnClickOutside = false,
+                dismissOnBackPress = false,
+                decorFitsSystemWindows = false,
+            ),
+    ) {
+        LifecycleStartEffect(playing) {
+            if (playing && store.ringing == null) playback.play(alarm.alert)
+            onStopOrDispose { playback.stop(cancelVibration = store.ringing == null) }
+        }
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.safeDrawingPadding()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Alarm preview",
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    OutlinedButton({ playing = !playing }) {
+                        Text(if (playing) "Stop" else "Preview")
+                    }
+                }
+                RingScreen(store, alarm, onDismiss = close, onSnooze = close)
+            }
+        }
+    }
+}
+
+@Composable
+fun Options(store: Store, title: String, a: Alert, set: (Alert) -> Unit) {
+    val ctx = LocalContext.current
+    var preview by remember { mutableStateOf(false) }
+    if (preview && store.ringing == null) {
+        val sample = remember { Alarm(title = title, alert = a) }
+        AlarmPreview(store, sample) { preview = false }
+    }
     val document =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null)
@@ -184,8 +230,32 @@ fun Options(a: Alert, set: (Alert) -> Unit) {
                 if (uri != null) set(a.copy(sound = uri.toString()))
             }
         }
-    Section("Alert preset")
-    Choices(presets.keys.toList(), presets.values.indexOf(a)) { set(presets.values.elementAt(it)) }
+    val selected = presets.values.indexOf(a)
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.primary.copy(alpha = .08f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = .28f)),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Text(
+                "Alarm preset",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                if (selected < 0) "Custom settings" else presets.keys.elementAt(selected),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                "Choose a preset to replace the settings below. Adjust them to create a custom alarm.",
+                Modifier.padding(vertical = 6.dp),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Choices(presets.keys.toList(), selected) { set(presets.values.elementAt(it)) }
+        }
+    }
     Section("Sound & vibration")
     val sounds = listOf("", "bloom", "pulse", "silent")
     Choices(listOf("Default", "Bloom", "Pulse", "Silent"), sounds.indexOf(a.sound)) {
@@ -231,10 +301,7 @@ fun Options(a: Alert, set: (Alert) -> Unit) {
             ctx.getSystemService(android.os.Vibrator::class.java).hasAmplitudeControl()
     )
         Range("Strength", a.strength, 1..255, "") { set(a.copy(strength = it)) }
-    Row {
-        OutlinedButton({ playback.play(a, preview = true) }) { Text("Preview") }
-        TextButton({ playback.stop() }) { Text("Stop") }
-    }
+    OutlinedButton({ preview = true }, Modifier.fillMaxWidth()) { Text("Preview") }
     Section("Snooze")
     Toggle("Allow snooze", a.snooze > 0) { set(a.copy(snooze = if (it) 5 else 0)) }
     if (a.snooze > 0) {
@@ -368,7 +435,7 @@ fun Editor(store: Store, initial: Alarm, refresh: Int, close: () -> Unit) {
                     }
                 }
             }
-            Options(a.alert) { a = a.copy(alert = it) }
+            Options(store, a.title, a.alert) { a = a.copy(alert = it) }
             if (old != null)
                 TextButton({
                     store.change(old, null)
@@ -417,7 +484,7 @@ fun Nap(store: Store, refresh: Int, close: () -> Unit) {
                     }
                     TextButton({ minutes = min(60, minutes + 1) }) { Text("+1") }
                 }
-                if (expanded) Options(alert) { alert = it }
+                if (expanded) Options(store, "Nap", alert) { alert = it }
             }
         },
         confirmButton = {

@@ -77,14 +77,14 @@ class Playback(private val context: Context) {
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
 
-    fun stop() {
+    fun stop(cancelVibration: Boolean = true) {
         handler.removeCallbacksAndMessages(null)
         player?.release()
         player = null
-        vibrator.cancel()
+        if (cancelVibration) vibrator.cancel()
     }
 
-    fun play(a: Alert, level: Int = 0, preview: Boolean = false) {
+    fun play(a: Alert, level: Int = 0) {
         stop()
         if (a.pattern != 0 && vibrator.hasVibrator()) {
             val timings =
@@ -106,7 +106,6 @@ class Playback(private val context: Context) {
                 @Suppress("DEPRECATION") vibrator.vibrate(effect, attributes)
             }
         }
-        if (preview) handler.postDelayed({ stop() }, 5000)
         if (a.sound == "silent") return
         val bloom = Uri.parse("android.resource://${context.packageName}/${R.raw.bloom}")
         val source =
@@ -141,7 +140,7 @@ class Playback(private val context: Context) {
                     fun adjust() {
                         if (player !== p) return
                         val fraction =
-                            if (a.fade == 0 || preview) 1f
+                            if (a.fade == 0) 1f
                             else
                                 ((SystemClock.elapsedRealtime() - start) / (a.fade * 1000f))
                                     .coerceIn(.08f, 1f)
@@ -190,7 +189,8 @@ class RingService : Service() {
             PendingIntent.getActivity(
                 this,
                 1,
-                Intent(this, RingActivity::class.java),
+                Intent(this, RingActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
                 PendingIntent.FLAG_IMMUTABLE,
             )
         val notification =
@@ -201,6 +201,10 @@ class RingService : Service() {
                 .setContentTitle(a.title.ifBlank { format(a.time) })
                 .setContentText("Open to snooze or circle to dismiss")
                 .setContentIntent(open)
+                .apply {
+                    if (Build.VERSION.SDK_INT >= 31)
+                        setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+                }
                 .setFullScreenIntent(open, true)
                 .build()
         startForeground(1, notification)
@@ -227,13 +231,27 @@ class RingActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        setShowWhenLocked(true)
+        setTurnScreenOn(true)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val store = Store.get(this)
         setContent {
             BackHandler {}
             val a = store.ringing
             if (a == null) LaunchedEffect(Unit) { finishAndRemoveTask() }
-            else ClockTheme(store) { key(a.id, a.due) { RingScreen(store, a) } }
+            else
+                ClockTheme(store) {
+                    key(a.id, a.due) {
+                        RingScreen(
+                            store,
+                            a,
+                            onDismiss = {
+                                store.change(a, a.complete(java.time.ZonedDateTime.now()))
+                            },
+                            onSnooze = { store.change(a, a.snoozed(System.currentTimeMillis())) },
+                        )
+                    }
+                }
         }
     }
 

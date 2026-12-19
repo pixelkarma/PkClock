@@ -51,8 +51,16 @@ class AlarmTest {
     }
 
     @Test
+    fun shorteningIsOptInForEveryPreset() {
+        for (alert in presets.values + Alert()) {
+            assertFalse(alert.shorter)
+            assertEquals(alert.snooze, alarm.copy(alert = alert).snoozed(millis).snoozeMinutes)
+        }
+    }
+
+    @Test
     fun snoozesShortenAndStop() {
-        val a = alarm.copy(alert = presets.getValue("Heavy sleeper"))
+        val a = alarm.copy(alert = presets.getValue("Heavy sleeper").copy(shorter = true))
         val b = a.snoozed(millis)
         assertEquals(millis + 300000, b.due)
         assertEquals(3, b.snoozeMinutes)

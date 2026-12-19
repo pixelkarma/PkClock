@@ -31,15 +31,7 @@ val presets =
         "Standard" to Alert(),
         "Persistent" to Alert(escalate = true, retries = 10),
         "Heavy sleeper" to
-            Alert(
-                volume = 90,
-                fade = 5,
-                pattern = 2,
-                shorter = true,
-                escalate = true,
-                pause = 1,
-                retries = -1,
-            ),
+            Alert(volume = 90, fade = 5, pattern = 2, escalate = true, pause = 1, retries = -1),
     )
 
 data class Alarm(

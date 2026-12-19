@@ -10,7 +10,7 @@ Allow notifications, exact alarms and full-screen alerts when prompted. Check th
 
 The inner dots mark alarms in the next 12 hours. The outer dots cover the following 12 hours. Swipe left to delete. Skip next preserves a weekly schedule and can be undone until the skipped time.
 
-Tap the center to snooze. Drag the dot around the dial in either direction to dismiss. Heavy sleeper shortens successive snoozes and retries until dismissed. A one-time alarm disappears after dismissal or its last unanswered attempt.
+Tap the center to snooze. Drag the dot around the dial in either direction to dismiss. Heavy sleeper retries until dismissed. Shorter snoozes are optional for every preset. A one-time alarm disappears after dismissal or its last unanswered attempt.
 
 ## Building
 

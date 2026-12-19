@@ -15,6 +15,9 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -132,7 +135,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun Access(store: Store, refresh: Int) {
+fun Access(store: Store, refresh: Int, details: Boolean = false) {
     val ctx = LocalContext.current
     var changed by remember(refresh) { mutableIntStateOf(0) }
     val request =
@@ -145,42 +148,62 @@ fun Access(store: Store, refresh: Int) {
                 ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, uri))
             }
     }
-    key(changed) {
-        when {
-            !store.exact && Build.VERSION.SDK_INT >= 31 ->
-                TextButton({ launch(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, uri)) }) {
-                    Text("Allow exact alarms to schedule alerts")
-                }
-            !manager.areNotificationsEnabled() ->
-                TextButton({
-                    if (Build.VERSION.SDK_INT >= 33 && changed == 0)
-                        request.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    else
-                        launch(
-                            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                                .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
-                        )
-                }) {
-                    Text("Enable notifications for ringing alarms")
-                }
-            manager.getNotificationChannel(channel).importance <
-                NotificationManager.IMPORTANCE_HIGH ->
-                TextButton({
-                    launch(
-                        Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
-                            .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
-                            .putExtra(Settings.EXTRA_CHANNEL_ID, channel)
-                    )
-                }) {
-                    Text("Enable pop-up alerts for ringing alarms")
-                }
-            Build.VERSION.SDK_INT >= 34 && !manager.canUseFullScreenIntent() ->
-                TextButton({
-                    launch(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, uri))
-                }) {
-                    Text("Allow full-screen alarms on lock screen")
-                }
+    val readyColor = MaterialTheme.colorScheme.primary
+    @Composable
+    fun Check(title: String, ok: Boolean, action: () -> Unit) {
+        if (ok && !details) return
+        Surface(
+            onClick = action,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp),
+            shape = MaterialTheme.shapes.medium,
+            color =
+                if (ok) MaterialTheme.colorScheme.surfaceContainerLow
+                else MaterialTheme.colorScheme.errorContainer,
+        ) {
+            Row(
+                Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                Text(
+                    if (ok) "Enabled" else "Set up  ›",
+                    color = if (ok) readyColor else MaterialTheme.colorScheme.onErrorContainer,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
         }
+    }
+    key(changed) {
+        if (Build.VERSION.SDK_INT >= 31 && !store.exact)
+            Check("Exact alarms", false) {
+                launch(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, uri))
+            }
+        val enabled = manager.areNotificationsEnabled()
+        Check("Alarm notifications", enabled) {
+            if (!enabled && Build.VERSION.SDK_INT >= 33 && changed == 0 && !details)
+                request.launch(Manifest.permission.POST_NOTIFICATIONS)
+            else
+                launch(
+                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+                )
+        }
+        if (enabled || details)
+            Check(
+                "Ringing alarm pop-ups",
+                manager.getNotificationChannel(channel).importance >=
+                    NotificationManager.IMPORTANCE_HIGH,
+            ) {
+                launch(
+                    Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+                        .putExtra(Settings.EXTRA_CHANNEL_ID, channel)
+                )
+            }
+        if (Build.VERSION.SDK_INT >= 34)
+            Check("Full-screen alerts on lock screen", manager.canUseFullScreenIntent()) {
+                launch(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, uri))
+            }
     }
 }
 
@@ -253,6 +276,10 @@ fun Home(store: Store, draft: Alarm?, refresh: Int) {
         Editor(store, editing!!, refresh) { editing = null }
         return
     }
+    if (settings) {
+        SettingsScreen(store, refresh) { settings = false }
+        return
+    }
     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
         Column {
             Row(
@@ -266,7 +293,9 @@ fun Home(store: Store, draft: Alarm?, refresh: Int) {
                     letterSpacing = (-1).sp,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton({ settings = true }) { Text("Appearance") }
+                IconButton({ settings = true }) {
+                    Icon(Icons.Default.Settings, contentDescription = "Settings")
+                }
             }
             Access(store, refresh)
             LazyColumn(state = list, contentPadding = PaddingValues(bottom = 108.dp)) {
@@ -441,50 +470,73 @@ fun Home(store: Store, draft: Alarm?, refresh: Int) {
             }
         }
     }
-    if (settings)
-        AlertDialog(
-            onDismissRequest = { settings = false },
-            title = { Text("Appearance") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text("Clock face")
-                    Choices(listOf("Station", "Classic", "Minimal"), store.face) {
-                        store.face = it
-                        store.settings()
-                    }
-                    Text("Theme")
-                    Choices(listOf("System", "Light", "Dark"), store.theme) {
-                        store.theme = it
-                        store.settings()
-                    }
-                    Text("Accent")
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        accents.forEachIndexed { i, color ->
-                            Box(
-                                Modifier.size(34.dp).clip(CircleShape).background(color).clickable(
-                                    onClickLabel =
-                                        listOf("Coral", "Blue", "Jade", "Violet", "Rose", "Amber")[
-                                            i]
-                                ) {
-                                    store.color = i
-                                    store.settings()
-                                },
-                                Alignment.Center,
-                            ) {
-                                if (i == store.color) Text("✓", color = Color.White)
-                            }
-                        }
-                    }
-                    Text(
-                        "The inner track shows the next 12 hours. The outer track shows the following 12.",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-            },
-            confirmButton = { TextButton({ settings = false }) { Text("Done") } },
-        )
     if (nap) Nap(store, refresh) { nap = false }
+}
+
+@Composable
+private fun SettingsScreen(store: Store, refresh: Int, close: () -> Unit) {
+    BackHandler { close() }
+    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+        Row(
+            Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(close) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+            Text(
+                "Settings",
+                fontSize = 28.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-1).sp,
+            )
+        }
+        Column(
+            Modifier.verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 12.dp)
+        ) {
+            Face(store, now(), Modifier.align(Alignment.CenterHorizontally).size(198.dp))
+            Section("Clock face")
+            // Keep stored face IDs independent of their display order.
+            val ids = listOf(2, 0, 1)
+            Choices(listOf("Minimal", "Station", "Classic"), ids.indexOf(store.face)) {
+                store.face = ids[it]
+                store.settings()
+            }
+            Section("Theme")
+            Choices(listOf("System", "Light", "Dark"), store.theme) {
+                store.theme = it
+                store.settings()
+            }
+            Section("Accent")
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                accents.forEachIndexed { i, color ->
+                    Box(
+                        Modifier.size(34.dp).clip(CircleShape).background(color).clickable(
+                            onClickLabel =
+                                listOf("Coral", "Blue", "Jade", "Violet", "Rose", "Amber")[i]
+                        ) {
+                            store.color = i
+                            store.settings()
+                        },
+                        Alignment.Center,
+                    ) {
+                        if (i == store.color) Text("✓", color = Color.White)
+                    }
+                }
+            }
+            Text(
+                "The inner track shows the next 12 hours. The outer track shows the following 12.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+
+            Section("Lock-screen alarms")
+            Access(store, refresh, details = true)
+            Text(
+                "Preview runs inside PkClock. To check the lock screen, set a short nap and lock your phone.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
 }

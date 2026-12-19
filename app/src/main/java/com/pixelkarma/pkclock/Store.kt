@@ -82,7 +82,7 @@ class Store private constructor(val context: Context) {
     }
 
     private val prefs = context.getSharedPreferences("clock", Context.MODE_PRIVATE)
-    var face by mutableIntStateOf(prefs.getInt("face", 0))
+    var face by mutableIntStateOf(prefs.getInt("face", 2))
     var color by mutableIntStateOf(prefs.getInt("color", 0))
     var theme by mutableIntStateOf(prefs.getInt("theme", 0))
     var napMinutes = prefs.getInt("minutes", 20)
