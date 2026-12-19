@@ -299,8 +299,8 @@ fun Options(store: Store, title: String, a: Alert, set: (Alert) -> Unit) {
     Toggle("Allow snooze", a.snooze > 0) { set(a.copy(snooze = if (it) 5 else 0)) }
     if (a.snooze > 0) {
         Range("Duration", a.snooze, 1..30, " min") { set(a.copy(snooze = it)) }
-        Range("Maximum snoozes", a.limit, 1..20, "") { set(a.copy(limit = it)) }
-        Toggle("Shorten by 2 minutes each time", a.shorter) { set(a.copy(shorter = it)) }
+        Range("Maximum snoozes", a.limit, 1..MAX_SNOOZES, "") { set(a.copy(limit = it)) }
+        Toggle("Shorten by 20% each time (1 min minimum)", a.shorter) { set(a.copy(shorter = it)) }
     }
     Section("Unanswered alarms")
     Range("Ring each time", a.ring, 1..30, " min") { set(a.copy(ring = it)) }

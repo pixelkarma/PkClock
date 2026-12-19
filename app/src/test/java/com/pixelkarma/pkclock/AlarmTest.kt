@@ -54,22 +54,34 @@ class AlarmTest {
     fun shorteningIsOptInForEveryPreset() {
         for (alert in presets.values + Alert()) {
             assertFalse(alert.shorter)
-            assertEquals(alert.snooze, alarm.copy(alert = alert).snoozed(millis).snoozeMinutes)
+            assertEquals(20, alert.limit)
+            assertEquals(alert.snooze * 60, alarm.copy(alert = alert).snoozed(millis).snoozeSeconds)
         }
     }
 
     @Test
-    fun snoozesShortenAndStop() {
-        val a = alarm.copy(alert = presets.getValue("Heavy sleeper").copy(shorter = true))
-        val b = a.snoozed(millis)
-        assertEquals(millis + 300000, b.due)
-        assertEquals(3, b.snoozeMinutes)
-        val c = b.snoozed(b.due)
-        assertEquals(1, c.snoozeMinutes)
-        val d = c.snoozed(c.due)
-        assertEquals(0, d.snoozeMinutes)
-        assertEquals(d, d.snoozed(d.due))
-        assertEquals(3, d.level)
+    fun snoozesShortenAndStopAtSavedLimit() {
+        var a =
+            alarm.copy(alert = presets.getValue("Heavy sleeper").copy(shorter = true, limit = 3))
+        for (seconds in listOf(300, 240, 192)) {
+            assertEquals(seconds, a.snoozeSeconds)
+            a = a.snoozed(millis)
+            assertEquals(millis + seconds * 1000L, a.due)
+        }
+        assertEquals(0, a.snoozeSeconds)
+        assertEquals(a, a.snoozed(millis))
+        assertEquals(3, a.level)
+    }
+
+    @Test
+    fun shorteningRoundsToSecondsAndHoldsAtOneMinute() {
+        val a = alarm.copy(alert = Alert(shorter = true))
+        assertEquals("5 min", a.snoozeLabel)
+        assertEquals("3:12", a.copy(snoozes = 2).snoozeLabel)
+        assertEquals(154, a.copy(snoozes = 3).snoozeSeconds)
+        for (n in 8 until MAX_SNOOZES) assertEquals(60, a.copy(snoozes = n).snoozeSeconds)
+        assertEquals(0, a.copy(snoozes = MAX_SNOOZES).snoozeSeconds)
+        assertEquals(0, alarm.copy(alert = Alert(snooze = 0, shorter = true)).snoozeSeconds)
     }
 
     @Test

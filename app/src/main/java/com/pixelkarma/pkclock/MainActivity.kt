@@ -297,20 +297,8 @@ fun Home(store: Store, draft: Alarm?, refresh: Int) {
     }
     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
         Column {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    "PkClock",
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-1).sp,
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton({ settings = true }) {
-                    Icon(Icons.Default.Settings, contentDescription = "Settings")
-                }
+            IconButton({ settings = true }, Modifier.align(Alignment.End).padding(end = 16.dp)) {
+                Icon(Icons.Default.Settings, contentDescription = "Settings")
             }
             Access(store, refresh)
             LazyColumn(state = list, contentPadding = PaddingValues(bottom = 108.dp)) {

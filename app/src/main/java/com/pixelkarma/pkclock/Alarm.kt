@@ -2,6 +2,11 @@ package com.pixelkarma.pkclock
 
 import java.time.*
 import java.util.UUID
+import kotlin.math.pow
+import kotlin.math.roundToInt
+
+const val MAX_SNOOZES = 20
+private const val MIN_SNOOZE_SECONDS = 60
 
 enum class Phase {
     READY,
@@ -17,7 +22,7 @@ data class Alert(
     val pattern: Int = 1,
     val strength: Int = 180,
     val snooze: Int = 5,
-    val limit: Int = 3,
+    val limit: Int = MAX_SNOOZES,
     val shorter: Boolean = false,
     val escalate: Boolean = false,
     val ring: Int = 3,
@@ -54,13 +59,21 @@ data class Alarm(
     val level
         get() = if (alert.escalate) attempts + snoozes else 0
 
-    val snoozeMinutes
-        get() =
-            when {
-                snoozes >= alert.limit || alert.snooze == 0 -> 0
-                alert.shorter -> maxOf(1, alert.snooze - snoozes * 2)
-                else -> alert.snooze
-            }
+    val snoozeSeconds: Int
+        get() {
+            if (snoozes >= alert.limit || alert.snooze == 0) return 0
+            val original = alert.snooze * 60
+            if (!alert.shorter) return original
+            // Round only the final duration so successive snoozes don't accumulate rounding errors.
+            return (original * 0.8.pow(snoozes)).roundToInt().coerceAtLeast(MIN_SNOOZE_SECONDS)
+        }
+
+    val snoozeLabel: String
+        get() {
+            val seconds = snoozeSeconds
+            return if (seconds % 60 == 0) "${seconds / 60} min"
+            else "%d:%02d".format(seconds / 60, seconds % 60)
+        }
 
     // Resolve local wall time afresh for each occurrence, including DST transitions.
     fun schedule(now: ZonedDateTime): Alarm? {
@@ -93,8 +106,8 @@ data class Alarm(
     fun complete(now: ZonedDateTime) = if (repeating) copy(skip = null).schedule(now) else null
 
     fun snoozed(now: Long) =
-        if (snoozeMinutes == 0) this
-        else copy(phase = Phase.SNOOZED, due = now + snoozeMinutes * 60000L, snoozes = snoozes + 1)
+        if (snoozeSeconds == 0) this
+        else copy(phase = Phase.SNOOZED, due = now + snoozeSeconds * 1000L, snoozes = snoozes + 1)
 
     fun unanswered(now: ZonedDateTime): Alarm? =
         if (alert.retries < 0 || attempts < alert.retries)

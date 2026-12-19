@@ -273,14 +273,14 @@ private fun DismissWheel(
             { angle = it },
             onDismiss,
         )
-        if (a.snoozeMinutes > 0)
+        if (a.snoozeSeconds > 0)
             Button(
                 onClick = onSnooze,
                 modifier = Modifier.fillMaxSize(.46f),
                 shape = CircleShape,
                 contentPadding = PaddingValues(0.dp),
             ) {
-                Text("Snooze\n${a.snoozeMinutes} min", textAlign = TextAlign.Center)
+                Text("Snooze\n${a.snoozeLabel}", textAlign = TextAlign.Center)
             }
     }
 }
@@ -308,7 +308,7 @@ fun RingScreen(a: Alarm, onDismiss: () -> Unit, onSnooze: () -> Unit) {
     }
     @Composable
     fun Remaining() {
-        if (a.snoozeMinutes > 0) {
+        if (a.snoozeSeconds > 0) {
             val count = a.alert.limit - a.snoozes
             Text(
                 if (count == 1) "1 snooze left" else "$count snoozes left",
