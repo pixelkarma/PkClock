@@ -1,0 +1,156 @@
+package com.pixelkarma.pkclock
+
+import java.time.*
+import java.util.UUID
+
+enum class Phase {
+    READY,
+    SNOOZED,
+    RETRY,
+    RINGING,
+}
+
+data class Alert(
+    val sound: String = "",
+    val volume: Int = 85,
+    val fade: Int = 10,
+    val pattern: Int = 1,
+    val strength: Int = 180,
+    val snooze: Int = 5,
+    val limit: Int = 3,
+    val shorter: Boolean = false,
+    val escalate: Boolean = false,
+    val ring: Int = 3,
+    val pause: Int = 2,
+    val retries: Int = 1,
+)
+
+val presets =
+    linkedMapOf(
+        "Gentle" to Alert(volume = 50, fade = 30, pattern = 0, retries = 0),
+        "Standard" to Alert(),
+        "Persistent" to Alert(escalate = true, retries = 10),
+        "Heavy sleeper" to
+            Alert(
+                volume = 90,
+                fade = 5,
+                pattern = 2,
+                shorter = true,
+                escalate = true,
+                pause = 1,
+                retries = -1,
+            ),
+    )
+
+data class Alarm(
+    val id: String = UUID.randomUUID().toString(),
+    val title: String = "",
+    val time: LocalTime = LocalTime.now().plusMinutes(1).withSecond(0).withNano(0),
+    val start: LocalDate? = null,
+    val days: Set<Int> = emptySet(),
+    val skip: LocalDate? = null,
+    val alert: Alert = Alert(),
+    val due: Long = 0,
+    val phase: Phase = Phase.READY,
+    val snoozes: Int = 0,
+    val attempts: Int = 0,
+    val nap: Boolean = false,
+) {
+    val repeating
+        get() = days.isNotEmpty()
+
+    val level
+        get() = if (alert.escalate) attempts + snoozes else 0
+
+    val snoozeMinutes
+        get() =
+            when {
+                snoozes >= alert.limit || alert.snooze == 0 -> 0
+                alert.shorter -> maxOf(1, alert.snooze - snoozes * 2)
+                else -> alert.snooze
+            }
+
+    // Resolve local wall time afresh for each occurrence, including DST transitions.
+    fun schedule(now: ZonedDateTime): Alarm? {
+        val today = now.toLocalDate()
+        val first = if (repeating) maxOf(start ?: today, today) else start ?: today
+        val horizon = if (repeating) 14 else if (start == null) 1 else 0
+        for (offset in 0..horizon) {
+            val date = first.plusDays(offset.toLong())
+            if (repeating && (date.dayOfWeek.value !in days || date == skip)) continue
+            val next = date.atTime(time).atZone(now.zone)
+            if (next.isAfter(now))
+                return copy(
+                    due = next.toInstant().toEpochMilli(),
+                    start = start ?: date,
+                    phase = Phase.READY,
+                    snoozes = 0,
+                    attempts = 0,
+                )
+        }
+        return null
+    }
+
+    fun skipOrRestore(now: ZonedDateTime): Alarm? {
+        val date = if (skipping(now)) null else local(due, now.zone).toLocalDate()
+        return copy(skip = date).schedule(now)
+    }
+
+    fun skipping(now: ZonedDateTime) = skip?.atTime(time)?.atZone(now.zone)?.isAfter(now) == true
+
+    fun complete(now: ZonedDateTime) = if (repeating) copy(skip = null).schedule(now) else null
+
+    fun snoozed(now: Long) =
+        if (snoozeMinutes == 0) this
+        else copy(phase = Phase.SNOOZED, due = now + snoozeMinutes * 60000L, snoozes = snoozes + 1)
+
+    fun unanswered(now: ZonedDateTime): Alarm? =
+        if (alert.retries < 0 || attempts < alert.retries)
+            copy(
+                phase = Phase.RETRY,
+                due = now.toInstant().toEpochMilli() + alert.pause * 60000L,
+                attempts = attempts + 1,
+            )
+        else complete(now)
+}
+
+fun local(millis: Long, zone: ZoneId = ZoneId.systemDefault()): ZonedDateTime =
+    Instant.ofEpochMilli(millis).atZone(zone)
+
+fun progressDelta(previous: Float, current: Float) = (current - previous + 540f) % 360f - 180f
+
+// Only one alarm owns the sound and dismissal screen at a time.
+// A queued alarm gets a full interval once the previous alarm ends.
+fun advance(
+    input: List<Alarm>,
+    now: ZonedDateTime,
+    rebase: Boolean = false,
+    recovering: Boolean = false,
+    missed: (Alarm) -> Unit = {},
+): List<Alarm> {
+    val ms = now.toInstant().toEpochMilli()
+    val next =
+        input
+            .mapNotNull { alarm ->
+                when {
+                    alarm.phase == Phase.RINGING && alarm.due <= ms ->
+                        alarm.unanswered(now).also { if (it?.phase != Phase.RETRY) missed(alarm) }
+                    recovering &&
+                        alarm.phase != Phase.RINGING &&
+                        ms - alarm.due >= alarm.alert.ring * 60000L ->
+                        alarm.unanswered(now).also { if (it?.phase != Phase.RETRY) missed(alarm) }
+                    alarm.phase == Phase.READY && !alarm.nap && rebase ->
+                        alarm.schedule(now) ?: alarm
+                    else -> alarm
+                }
+            }
+            .toMutableList()
+    if (next.none { it.phase == Phase.RINGING }) {
+        val first = next.minByOrNull { it.due }
+        if (first != null && first.due <= ms) {
+            next[next.indexOf(first)] =
+                first.copy(phase = Phase.RINGING, due = ms + first.alert.ring * 60000L)
+        }
+    }
+    return next
+}

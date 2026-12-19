@@ -1,0 +1,134 @@
+package com.pixelkarma.pkclock
+
+import java.time.*
+import org.junit.Assert.*
+import org.junit.Test
+
+class AlarmTest {
+    private val now = ZonedDateTime.parse("2026-12-18T20:00:00Z")
+    private val today = now.toLocalDate()
+    private val alarm = Alarm(time = LocalTime.of(8, 0))
+    private val friday = alarm.copy(days = setOf(5))
+    private val millis = now.toInstant().toEpochMilli()
+
+    @Test
+    fun timeOnlyRollsForward() {
+        assertEquals(today.plusDays(1), alarm.schedule(now)!!.start)
+        assertEquals(today, alarm.copy(time = LocalTime.of(21, 0)).schedule(now)!!.start)
+    }
+
+    @Test
+    fun dateIsBinding() {
+        assertNull(alarm.copy(start = today).schedule(now))
+        assertEquals(today.plusDays(9), alarm.copy(start = today.plusDays(9)).schedule(now)!!.start)
+    }
+
+    @Test
+    fun oneTimeIsDisposable() {
+        assertNull(alarm.complete(now))
+        assertNull(alarm.copy(alert = Alert(retries = 0)).unanswered(now))
+    }
+
+    @Test
+    fun futureWeeklyStartRespected() {
+        val a = friday.copy(start = today.plusDays(8)).schedule(now)!!
+        assertEquals(today.plusDays(14), local(a.due, now.zone).toLocalDate())
+    }
+
+    @Test
+    fun skipAndUndo() {
+        val a = friday.schedule(now)!!
+        val skipped = a.skipOrRestore(now)!!
+        assertEquals(a.due + 7 * 86400000L, skipped.due)
+        assertEquals(a, skipped.skipOrRestore(now))
+        assertFalse(skipped.skipping(now.plusDays(7)))
+    }
+
+    @Test
+    fun skipNextSelectedDayOnly() {
+        val a = alarm.copy(days = setOf(6, 7)).schedule(now)!!
+        assertEquals(a.due + 86400000L, a.skipOrRestore(now)!!.due)
+    }
+
+    @Test
+    fun snoozesShortenAndStop() {
+        val a = alarm.copy(alert = presets.getValue("Heavy sleeper"))
+        val b = a.snoozed(millis)
+        assertEquals(millis + 300000, b.due)
+        assertEquals(3, b.snoozeMinutes)
+        val c = b.snoozed(b.due)
+        assertEquals(1, c.snoozeMinutes)
+        val d = c.snoozed(c.due)
+        assertEquals(0, d.snoozeMinutes)
+        assertEquals(d, d.snoozed(d.due))
+        assertEquals(3, d.level)
+    }
+
+    @Test
+    fun retryBudgetSeparateFromSnoozes() {
+        val a = alarm.snoozed(millis).unanswered(now)!!
+        assertEquals(1, a.attempts)
+        assertEquals(1, a.snoozes)
+        assertEquals(Phase.RETRY, a.phase)
+        assertNull(a.unanswered(now))
+    }
+
+    @Test
+    fun unlimitedRetries() {
+        var a = alarm.copy(alert = Alert(retries = -1))
+        repeat(100) { a = a.unanswered(now)!! }
+        assertEquals(100, a.attempts)
+    }
+
+    @Test
+    fun repeatingResetsAfterExhaustion() {
+        val next = friday.copy(attempts = 1, snoozes = 3).unanswered(now)!!
+        assertEquals(Phase.READY, next.phase)
+        assertEquals(0, next.snoozes)
+        assertEquals(0, next.attempts)
+    }
+
+    @Test
+    fun wallTimeSurvivesDst() {
+        val start = ZonedDateTime.parse("2026-03-07T08:00:00-05:00[America/New_York]")
+        val a = alarm.copy(days = (1..7).toSet()).schedule(start)!!
+        assertEquals(23 * 3600000L, a.due - start.toInstant().toEpochMilli())
+        assertEquals(8, local(a.due, start.zone).hour)
+    }
+
+    @Test
+    fun crossingTwelveInBothDirections() {
+        assertEquals(5f, progressDelta(358f, 3f), 0f)
+        assertEquals(-5f, progressDelta(3f, 358f), 0f)
+    }
+
+    @Test
+    fun simultaneousAlarmsRingIndividually() {
+        val a = alarm.copy(due = millis)
+        val b = Alarm(due = millis)
+        val first = advance(listOf(a, b), now)
+        assertEquals(listOf(Phase.RINGING, Phase.READY), first.map { it.phase })
+        val next = advance(first, now.plusMinutes(3))
+        assertEquals(listOf(Phase.RETRY, Phase.RINGING), next.map { it.phase })
+        assertEquals(millis + 360000, next.last().due)
+    }
+
+    @Test
+    fun missedOnBootPostsOnceAndRemoves() {
+        val expired = alarm.copy(due = millis - 3600000, alert = Alert(retries = 0))
+        val missed = mutableListOf<Alarm>()
+        val next = advance(listOf(expired), now, recovering = true) { missed.add(it) }
+        assertTrue(next.isEmpty())
+        assertEquals(listOf(expired), missed)
+    }
+
+    @Test
+    fun changingZonePreservesNapInstantAndWeeklyTime() {
+        val nap = alarm.copy(nap = true, due = millis + 900000)
+        val weekly = friday.schedule(now)!!
+        val moved = now.withZoneSameInstant(ZoneId.of("Asia/Tokyo"))
+        val result = advance(listOf(nap, weekly), moved, rebase = true)
+        assertEquals(nap, result.first())
+        assertEquals(8, local(result.last().due, moved.zone).hour)
+    }
+}
