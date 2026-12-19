@@ -291,6 +291,10 @@ fun Home(store: Store, draft: Alarm?, refresh: Int) {
         Editor(store, editing!!, refresh) { editing = null }
         return
     }
+    if (nap) {
+        Nap(store, refresh) { nap = false }
+        return
+    }
     if (settings) {
         SettingsScreen(store, refresh) { settings = false }
         return
@@ -473,7 +477,6 @@ fun Home(store: Store, draft: Alarm?, refresh: Int) {
             }
         }
     }
-    if (nap) Nap(store, refresh) { nap = false }
 }
 
 @Composable

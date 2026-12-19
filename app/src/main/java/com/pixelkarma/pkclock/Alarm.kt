@@ -96,6 +96,13 @@ data class Alarm(
         return null
     }
 
+    // Switching an existing weekly alarm to Once should keep its next ring,
+    // even if the original start date was months ago.
+    fun once(now: ZonedDateTime): Alarm {
+        val date = schedule(now)?.let { local(it.due, now.zone).toLocalDate() }
+        return copy(days = emptySet(), start = date, skip = null)
+    }
+
     fun skipOrRestore(now: ZonedDateTime): Alarm? {
         val date = if (skipping(now)) null else local(due, now.zone).toLocalDate()
         return copy(skip = date).schedule(now)
@@ -158,4 +165,14 @@ fun advance(
         }
     }
     return next
+}
+
+fun Alert.ringSummary(): String {
+    val first = "Ring for $ring min"
+    return when (retries) {
+        0 -> "$first, then stop"
+        1 -> "$first, wait $pause min, then ring once more"
+        -1 -> "$first, wait $pause min and repeat until dismissed"
+        else -> "$first, then retry $retries times with $pause min breaks"
+    }
 }

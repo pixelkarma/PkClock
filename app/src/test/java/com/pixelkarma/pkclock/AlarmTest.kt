@@ -12,6 +12,39 @@ class AlarmTest {
     private val millis = now.toInstant().toEpochMilli()
 
     @Test
+    fun onceKeepsNextWeeklyDateIncludingSkip() {
+        val weekly = friday.copy(start = today.minusMonths(2), skip = today.plusWeeks(1))
+        val single = weekly.once(now)
+        assertFalse(single.repeating)
+        assertNull(single.skip)
+        assertEquals(today.plusWeeks(2), single.start)
+        assertEquals(weekly.schedule(now)!!.due, single.schedule(now)!!.due)
+    }
+
+    @Test
+    fun retrySummaryMatchesRingingAndWaitIntervals() {
+        val policy = Alert(ring = 3, pause = 2, retries = 1)
+        assertEquals("Ring for 3 min, wait 2 min, then ring once more", policy.ringSummary())
+        val first = advance(listOf(alarm.copy(alert = policy, due = millis)), now)
+        assertEquals(millis + 180000, first.single().due)
+        val waiting = advance(first, now.plusMinutes(3))
+        assertEquals(Phase.RETRY, waiting.single().phase)
+        assertEquals(millis + 300000, waiting.single().due)
+        val second = advance(waiting, now.plusMinutes(5))
+        assertEquals(Phase.RINGING, second.single().phase)
+        assertTrue(advance(second, now.plusMinutes(8)).isEmpty())
+    }
+
+    @Test
+    fun stopAndUnlimitedModesHaveDistinctSummaries() {
+        assertEquals("Ring for 3 min, then stop", Alert(retries = 0).ringSummary())
+        assertEquals(
+            "Ring for 3 min, wait 2 min and repeat until dismissed",
+            Alert(retries = -1).ringSummary(),
+        )
+    }
+
+    @Test
     fun timeOnlyRollsForward() {
         assertEquals(today.plusDays(1), alarm.schedule(now)!!.start)
         assertEquals(today, alarm.copy(time = LocalTime.of(21, 0)).schedule(now)!!.start)
