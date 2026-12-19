@@ -17,6 +17,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.*
@@ -29,6 +31,7 @@ import java.time.*
 import java.time.format.DateTimeFormatter
 import kotlin.math.*
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -152,7 +155,7 @@ fun Range(label: String, value: Int, range: IntRange, unit: String, change: (Int
 @Composable
 private fun AlarmPreview(store: Store, alarm: Alarm, close: () -> Unit) {
     val ctx = LocalContext.current
-    var playing by remember { mutableStateOf(true) }
+    var playing by rememberSaveable { mutableStateOf(true) }
     val playback = remember { Playback(ctx) }
     Dialog(
         onDismissRequest = {},
@@ -183,7 +186,7 @@ private fun AlarmPreview(store: Store, alarm: Alarm, close: () -> Unit) {
                         Text(if (playing) "Stop" else "Preview")
                     }
                 }
-                RingScreen(store, alarm, onDismiss = close, onSnooze = close)
+                RingScreen(alarm, onDismiss = close, onSnooze = close)
             }
         }
     }
@@ -192,7 +195,7 @@ private fun AlarmPreview(store: Store, alarm: Alarm, close: () -> Unit) {
 @Composable
 fun Options(store: Store, title: String, a: Alert, set: (Alert) -> Unit) {
     val ctx = LocalContext.current
-    var preview by remember { mutableStateOf(false) }
+    var preview by rememberSaveable { mutableStateOf(false) }
     if (preview && store.ringing == null) {
         val sample = remember { Alarm(title = title, alert = a) }
         AlarmPreview(store, sample) { preview = false }
@@ -243,16 +246,6 @@ fun Options(store: Store, title: String, a: Alert, set: (Alert) -> Unit) {
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
             )
-            Text(
-                if (selected < 0) "Custom settings" else presets.keys.elementAt(selected),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            Text(
-                "Choose a preset to replace the settings below. Adjust them to create a custom alarm.",
-                Modifier.padding(vertical = 6.dp),
-                style = MaterialTheme.typography.bodyMedium,
-            )
             Choices(presets.keys.toList(), selected) { set(presets.values.elementAt(it)) }
         }
     }
@@ -289,10 +282,10 @@ fun Options(store: Store, title: String, a: Alert, set: (Alert) -> Unit) {
     if (a.sound != "silent") {
         val audio = ctx.getSystemService(AudioManager::class.java)
         Text(
-            "System alarm level  ·  ${audio.getStreamVolume(AudioManager.STREAM_ALARM)} / ${audio.getStreamMaxVolume(AudioManager.STREAM_ALARM)}",
+            "Phone alarm volume  ·  ${audio.getStreamVolume(AudioManager.STREAM_ALARM)} / ${audio.getStreamMaxVolume(AudioManager.STREAM_ALARM)}",
             style = MaterialTheme.typography.bodySmall,
         )
-        Range("Volume", a.volume, 1..100, "%") { set(a.copy(volume = it)) }
+        Range("This alarm’s volume", a.volume, 1..100, "%") { set(a.copy(volume = it)) }
         Range("Fade in", a.fade, 0..60, " sec") { set(a.copy(fade = it)) }
     }
     Choices(listOf("No vibration", "Steady", "Bursts"), a.pattern) { set(a.copy(pattern = it)) }
@@ -325,21 +318,81 @@ fun Options(store: Store, title: String, a: Alert, set: (Alert) -> Unit) {
 }
 
 @Composable
+private fun AlarmDate(a: Alarm, change: (LocalDate?) -> Unit) {
+    val context = LocalContext.current
+    val current = now()
+    val next = a.schedule(current)?.let { local(it.due) }
+    val today = current.toLocalDate()
+    val format = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy")
+    var picking by rememberSaveable { mutableStateOf(false) }
+    if (picking) {
+        DisposableEffect(context) {
+            val date = maxOf(today, a.start ?: next?.toLocalDate() ?: today)
+            val dialog =
+                DatePickerDialog(
+                    context,
+                    { _, y, m, d -> change(LocalDate.of(y, m + 1, d)) },
+                    date.year,
+                    date.monthValue - 1,
+                    date.dayOfMonth,
+                )
+            dialog.datePicker.minDate = today.atStartOfDay(current.zone).toInstant().toEpochMilli()
+            dialog.setOnDismissListener { picking = false }
+            dialog.show()
+            onDispose {
+                dialog.setOnDismissListener(null)
+                dialog.dismiss()
+            }
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TextButton({ picking = true }) {
+            val date = a.start?.format(format)
+            Text(
+                when {
+                    date != null && a.repeating -> "Start on or after $date"
+                    date != null -> "On $date"
+                    a.repeating -> "Choose a start date"
+                    else -> "Choose a date"
+                }
+            )
+        }
+        if (a.start != null) TextButton({ change(null) }) { Text("Clear") }
+    }
+    val day =
+        when (next?.toLocalDate()) {
+            today -> "today"
+            today.plusDays(1) -> "tomorrow"
+            else -> next?.format(format)
+        }
+    Text(
+        if (next == null) "Choose a future date or time"
+        else "Rings $day at ${context.format(next.toLocalTime())}",
+        style = MaterialTheme.typography.titleSmall,
+        color =
+            if (next == null) MaterialTheme.colorScheme.error
+            else MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(bottom = 12.dp),
+    )
+}
+
+@Composable
 fun Editor(store: Store, initial: Alarm, refresh: Int, close: () -> Unit) {
     val ctx = LocalContext.current
     val old = remember { store.alarms.find { it.id == initial.id } }
-    var a by remember {
-        mutableStateOf(
-            if (initial.phase != Phase.READY || initial.nap)
-                initial.copy(
-                    time = local(initial.due).toLocalTime().withSecond(0).withNano(0),
-                    start = local(initial.due).toLocalDate(),
-                    nap = false,
-                )
-            else initial
-        )
-    }
-    var error by remember { mutableStateOf("") }
+    var a by
+        rememberSaveable(stateSaver = alarmSaver) {
+            mutableStateOf(
+                if (initial.phase != Phase.READY || initial.nap)
+                    initial.copy(
+                        time = local(initial.due).toLocalTime().withSecond(0).withNano(0),
+                        start = local(initial.due).toLocalDate(),
+                        nap = false,
+                    )
+                else initial
+            )
+        }
+    var error by rememberSaveable { mutableStateOf("") }
     BackHandler { close() }
     Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 18.dp)) {
         Row(
@@ -379,28 +432,9 @@ fun Editor(store: Store, initial: Alarm, refresh: Int, close: () -> Unit) {
                 label = { Text("Title (optional)") },
                 singleLine = true,
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton({
-                    val date = a.start ?: LocalDate.now()
-                    DatePickerDialog(
-                            ctx,
-                            { _, y, m, d ->
-                                a = a.copy(start = LocalDate.of(y, m + 1, d), skip = null)
-                            },
-                            date.year,
-                            date.monthValue - 1,
-                            date.dayOfMonth,
-                        )
-                        .show()
-                }) {
-                    Text(
-                        (if (a.repeating) "Start date" else "Date") +
-                            "  ·  " +
-                            (a.start?.format(DateTimeFormatter.ofPattern("MMM d, yyyy"))
-                                ?: "Next available")
-                    )
-                }
-                if (a.start != null) TextButton({ a = a.copy(start = null) }) { Text("Clear") }
+            AlarmDate(a) {
+                a = a.copy(start = it, skip = null)
+                error = ""
             }
             Text(if (a.repeating) "Repeat weekly" else "Once · disappears after completion")
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -449,9 +483,18 @@ fun Editor(store: Store, initial: Alarm, refresh: Int, close: () -> Unit) {
 
 @Composable
 fun Nap(store: Store, refresh: Int, close: () -> Unit) {
-    var minutes by remember { mutableIntStateOf(store.napMinutes) }
-    var alert by remember { mutableStateOf(store.napAlert) }
-    var expanded by remember { mutableStateOf(false) }
+    var minutes by rememberSaveable { mutableIntStateOf(store.napMinutes) }
+    var alert by
+        rememberSaveable(
+            stateSaver =
+                Saver<Alert, String>(
+                    save = { it.json().toString() },
+                    restore = { JSONObject(it).alert() },
+                )
+        ) {
+            mutableStateOf(store.napAlert)
+        }
+    var expanded by rememberSaveable { mutableStateOf(false) }
     val ctx = LocalContext.current
     AlertDialog(
         onDismissRequest = close,
@@ -477,12 +520,8 @@ fun Nap(store: Store, refresh: Int, close: () -> Unit) {
                     }
                     Text("0", Modifier.align(Alignment.TopCenter).padding(top = 28.dp))
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton({ minutes = max(1, minutes - 1) }) { Text("−1") }
-                    TextButton({ expanded = !expanded }) {
-                        Text(if (expanded) "Hide options" else "Nap options")
-                    }
-                    TextButton({ minutes = min(60, minutes + 1) }) { Text("+1") }
+                TextButton({ expanded = !expanded }, Modifier.align(Alignment.CenterHorizontally)) {
+                    Text(if (expanded) "Hide options" else "Nap options")
                 }
                 if (expanded) Options(store, "Nap", alert) { alert = it }
             }
@@ -509,7 +548,7 @@ fun Nap(store: Store, refresh: Int, close: () -> Unit) {
                 },
                 enabled = store.exact && (alert.sound != "silent" || alert.pattern != 0),
             ) {
-                Text("Start nap")
+                Text("Start napping")
             }
         },
         dismissButton = { TextButton(close) { Text("Cancel") } },

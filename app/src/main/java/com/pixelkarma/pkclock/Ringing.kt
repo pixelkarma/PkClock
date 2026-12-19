@@ -243,7 +243,6 @@ class RingActivity : ComponentActivity() {
                 ClockTheme(store) {
                     key(a.id, a.due) {
                         RingScreen(
-                            store,
                             a,
                             onDismiss = {
                                 store.change(a, a.complete(java.time.ZonedDateTime.now()))

@@ -20,6 +20,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -33,6 +35,7 @@ import java.time.format.*
 import java.util.Locale
 import kotlin.math.*
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 
 val accents =
     listOf(0xffea553a, 0xff1679db, 0xff00876d, 0xff9353ce, 0xffcd3979, 0xffad7200).map { Color(it) }
@@ -237,13 +240,25 @@ fun Alarm.summary(now: ZonedDateTime): String {
     }
 }
 
+internal val alarmSaver =
+    Saver<Alarm, String>(save = { it.json().toString() }, restore = { JSONObject(it).alarm() })
+
 @Composable
 fun Home(store: Store, draft: Alarm?, refresh: Int) {
     val now = now()
     val ctx = LocalContext.current
-    var editing by remember { mutableStateOf(draft) }
-    var settings by remember { mutableStateOf(false) }
-    var nap by remember { mutableStateOf(false) }
+    var editing by
+        rememberSaveable(
+            stateSaver =
+                Saver<Alarm?, String>(
+                    save = { it?.json()?.toString().orEmpty() },
+                    restore = { if (it.isEmpty()) null else JSONObject(it).alarm() },
+                )
+        ) {
+            mutableStateOf(draft)
+        }
+    var settings by rememberSaveable { mutableStateOf(false) }
+    var nap by rememberSaveable { mutableStateOf(false) }
     val snack = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val list = rememberLazyListState()

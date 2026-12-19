@@ -41,7 +41,7 @@ fun point(center: Offset, r: Float, degrees: Float): Offset {
 }
 
 @Composable
-fun Face(store: Store, time: ZonedDateTime, modifier: Modifier, markers: Boolean = true) {
+fun Face(store: Store, time: ZonedDateTime, modifier: Modifier) {
     val ink = MaterialTheme.colorScheme.onSurface
     val accent = MaterialTheme.colorScheme.primary
     val face = store.face
@@ -131,25 +131,20 @@ fun Face(store: Store, time: ZonedDateTime, modifier: Modifier, markers: Boolean
         drawLine(accent, pos(-.22f, sec), pos(if (face == 0) .62f else .79f, sec), r * .014f)
         if (face == 0) drawCircle(accent, r * .075f, pos(.615f, sec))
         drawCircle(accent, r * .04f)
-        if (markers) {
-            for (track in 0..1) drawCircle(
-                accent.copy(.14f),
-                r * (.918f + .057f * track),
-                style = Stroke(r * .006f),
+        for (track in 0..1) drawCircle(
+            accent.copy(.14f),
+            r * (.918f + .057f * track),
+            style = Stroke(r * .006f),
+        )
+        for (a in store.alarms) {
+            val delta = a.due - time.toInstant().toEpochMilli()
+            if (delta !in 1L..86400000L || a.phase == Phase.RINGING) continue
+            val t = local(a.due)
+            drawCircle(
+                accent,
+                r * .024f,
+                pos(if (delta <= 43200000) .918f else .975f, (t.hour % 12) * 30f + t.minute * .5f),
             )
-            for (a in store.alarms) {
-                val delta = a.due - time.toInstant().toEpochMilli()
-                if (delta !in 1L..86400000L || a.phase == Phase.RINGING) continue
-                val t = local(a.due)
-                drawCircle(
-                    accent,
-                    r * .024f,
-                    pos(
-                        if (delta <= 43200000) .918f else .975f,
-                        (t.hour % 12) * 30f + t.minute * .5f,
-                    ),
-                )
-            }
         }
     }
 }
@@ -164,6 +159,7 @@ fun Track(
 ) {
     val view = LocalView.current
     val color = MaterialTheme.colorScheme.primary
+    val surface = MaterialTheme.colorScheme.surface
     val latest by rememberUpdatedState(value)
     val finish by rememberUpdatedState(done)
     Canvas(
@@ -238,57 +234,123 @@ fun Track(
                 point(center, r * .91f, d),
             )
         }
-        drawCircle(color, r * .099f, point(center, r, value))
-        drawCircle(Color.White, r * .026f, point(center, r, value))
+        val handle = point(center, r, value)
+        if (dismiss) {
+            // A horizontal arrow at twelve o'clock stays tangent as it travels.
+            rotate(value, pivot = handle) {
+                val path =
+                    Path().apply {
+                        moveTo(handle.x - r * .109f, handle.y - r * .093f)
+                        lineTo(handle.x + r * .132f, handle.y)
+                        lineTo(handle.x - r * .109f, handle.y + r * .093f)
+                        lineTo(handle.x - r * .052f, handle.y)
+                        close()
+                    }
+                drawPath(path, surface, style = Stroke(r * .046f, join = StrokeJoin.Round))
+                drawPath(path, color)
+                drawPath(path, color, style = Stroke(r * .016f, join = StrokeJoin.Round))
+            }
+        } else {
+            drawCircle(color, r * .099f, handle)
+            drawCircle(Color.White, r * .026f, handle)
+        }
     }
 }
 
 @Composable
-fun RingScreen(store: Store, a: Alarm, onDismiss: () -> Unit, onSnooze: () -> Unit) {
+private fun DismissWheel(
+    a: Alarm,
+    onDismiss: () -> Unit,
+    onSnooze: () -> Unit,
+    modifier: Modifier,
+) {
+    var angle by remember { mutableFloatStateOf(0f) }
+    Box(modifier, contentAlignment = Alignment.Center) {
+        Track(
+            Modifier.matchParentSize().semantics { contentDescription = "Circle to dismiss" },
+            angle,
+            true,
+            { angle = it },
+            onDismiss,
+        )
+        if (a.snoozeMinutes > 0)
+            Button(
+                onClick = onSnooze,
+                modifier = Modifier.fillMaxSize(.46f),
+                shape = CircleShape,
+                contentPadding = PaddingValues(0.dp),
+            ) {
+                Text("Snooze\n${a.snoozeMinutes} min", textAlign = TextAlign.Center)
+            }
+    }
+}
+
+@Composable
+fun RingScreen(a: Alarm, onDismiss: () -> Unit, onSnooze: () -> Unit) {
     val time = now()
     val ctx = LocalContext.current
-    var angle by remember { mutableFloatStateOf(0f) }
     val accessible =
         ctx.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
             .isTouchExplorationEnabled
-    Column(
-        Modifier.fillMaxSize()
-            .safeDrawingPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text(ctx.format(time.toLocalTime()), style = MaterialTheme.typography.displayLarge)
+    @Composable
+    fun Heading() {
+        Text(
+            ctx.format(time.toLocalTime()),
+            style = MaterialTheme.typography.displayLarge,
+            textAlign = TextAlign.Center,
+        )
         Text(
             a.title.ifBlank { "Alarm" },
             style = MaterialTheme.typography.headlineMedium,
             textAlign = TextAlign.Center,
             maxLines = 3,
         )
-        Spacer(Modifier.height(20.dp))
-        Box(
-            Modifier.widthIn(max = 380.dp).fillMaxWidth().aspectRatio(1f),
-            contentAlignment = Alignment.Center,
-        ) {
-            Face(store, time, Modifier.fillMaxSize(.88f), false)
-            Track(Modifier.matchParentSize(), angle, true, { angle = it }, onDismiss)
-            if (a.snoozeMinutes > 0)
-                Button(
-                    onClick = onSnooze,
-                    modifier = Modifier.fillMaxSize(.42f),
-                    shape = CircleShape,
-                    contentPadding = PaddingValues(0.dp),
-                ) {
-                    Text("Snooze\n${a.snoozeMinutes} min", textAlign = TextAlign.Center)
-                }
-        }
-        Text("Drag the dot in a full circle to dismiss")
-        if (a.snoozeMinutes > 0)
+    }
+    @Composable
+    fun Remaining() {
+        if (a.snoozeMinutes > 0) {
+            val count = a.alert.limit - a.snoozes
             Text(
-                "${a.alert.limit-a.snoozes} snoozes left",
-                style = MaterialTheme.typography.bodySmall,
+                if (count == 1) "1 snooze left" else "$count snoozes left",
+                style = MaterialTheme.typography.headlineSmall,
+                fontSize = 24.sp,
+                textAlign = TextAlign.Center,
             )
+        }
         if (accessible) TextButton(onClick = onDismiss) { Text("Dismiss alarm") }
+    }
+    BoxWithConstraints(
+        Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (maxWidth > maxHeight && maxWidth >= 480.dp) {
+            val diameter = minOf(maxHeight, maxWidth * .48f, 380.dp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(
+                    Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Heading()
+                    Spacer(Modifier.height(16.dp))
+                    Remaining()
+                }
+                DismissWheel(a, onDismiss, onSnooze, Modifier.size(diameter))
+            }
+        } else {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Heading()
+                DismissWheel(
+                    a,
+                    onDismiss,
+                    onSnooze,
+                    Modifier.widthIn(max = 380.dp).fillMaxWidth().aspectRatio(1f),
+                )
+                Remaining()
+            }
+        }
     }
 }
