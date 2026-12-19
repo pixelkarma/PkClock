@@ -12,6 +12,23 @@ class AlarmTest {
     private val millis = now.toInstant().toEpochMilli()
 
     @Test
+    fun deleteRequiresHalfTheRowToTheLeft() {
+        assertFalse(shouldDeleteAlarm(-4f, 400))
+        assertFalse(shouldDeleteAlarm(-199.9f, 400))
+        assertTrue(shouldDeleteAlarm(-200f, 400))
+        assertTrue(shouldDeleteAlarm(-300f, 400))
+        assertFalse(shouldDeleteAlarm(300f, 400))
+        assertFalse(shouldDeleteAlarm(0f, 0))
+    }
+
+    @Test
+    fun presetNamesKeepTheirExistingBehavior() {
+        assertEquals(listOf("Gentle", "Standard", "Louder", "Persistent"), presets.keys.toList())
+        assertEquals(10, presets.getValue("Louder").retries)
+        assertEquals(-1, presets.getValue("Persistent").retries)
+    }
+
+    @Test
     fun onceKeepsNextWeeklyDateIncludingSkip() {
         val weekly = friday.copy(start = today.minusMonths(2), skip = today.plusWeeks(1))
         val single = weekly.once(now)
@@ -94,8 +111,7 @@ class AlarmTest {
 
     @Test
     fun snoozesShortenAndStopAtSavedLimit() {
-        var a =
-            alarm.copy(alert = presets.getValue("Heavy sleeper").copy(shorter = true, limit = 3))
+        var a = alarm.copy(alert = presets.getValue("Persistent").copy(shorter = true, limit = 3))
         for (seconds in listOf(300, 240, 192)) {
             assertEquals(seconds, a.snoozeSeconds)
             a = a.snoozed(millis)

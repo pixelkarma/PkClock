@@ -34,8 +34,8 @@ val presets =
     linkedMapOf(
         "Gentle" to Alert(volume = 50, fade = 30, pattern = 0, retries = 0),
         "Standard" to Alert(),
-        "Persistent" to Alert(escalate = true, retries = 10),
-        "Heavy sleeper" to
+        "Louder" to Alert(escalate = true, retries = 10),
+        "Persistent" to
             Alert(volume = 90, fade = 5, pattern = 2, escalate = true, pause = 1, retries = -1),
     )
 
@@ -176,3 +176,7 @@ fun Alert.ringSummary(): String {
         else -> "$first, then retry $retries times with $pause min breaks"
     }
 }
+
+// Use displacement at release, never fling velocity, for destructive gestures.
+fun shouldDeleteAlarm(offsetPx: Float, widthPx: Int): Boolean =
+    widthPx > 0 && offsetPx <= -widthPx * .5f

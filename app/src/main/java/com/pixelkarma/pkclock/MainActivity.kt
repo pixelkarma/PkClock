@@ -11,7 +11,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.*
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.CircleShape
@@ -24,8 +27,10 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -369,33 +374,7 @@ fun Home(store: Store, draft: Alarm?, refresh: Int) {
                     }
                 }
                 items(alarms, key = { it.id }) { a ->
-                    val swipe =
-                        key(a.due) {
-                            rememberSwipeToDismissBoxState(
-                                confirmValueChange = {
-                                    if (
-                                        it != SwipeToDismissBoxValue.Settled &&
-                                            a.phase != Phase.RINGING
-                                    )
-                                        remove(a)
-                                    false
-                                }
-                            )
-                        }
-                    SwipeToDismissBox(
-                        swipe,
-                        backgroundContent = {
-                            Box(
-                                Modifier.fillMaxSize()
-                                    .background(MaterialTheme.colorScheme.error)
-                                    .padding(22.dp),
-                                Alignment.CenterEnd,
-                            ) {
-                                Text("Delete", color = MaterialTheme.colorScheme.onError)
-                            }
-                        },
-                        enableDismissFromStartToEnd = false,
-                    ) {
+                    SwipeAlarm(a, { remove(a) }) {
                         Column(
                             Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
                         ) {
@@ -532,17 +511,55 @@ private fun SettingsScreen(store: Store, refresh: Int, close: () -> Unit) {
                     }
                 }
             }
-            Text(
-                "The inner track shows the next 12 hours. The outer track shows the following 12.",
-                style = MaterialTheme.typography.bodySmall,
-            )
 
             Section("Lock-screen alarms")
             Access(store, refresh, details = true)
-            Text(
-                "Preview runs inside PkClock. To check the lock screen, set a short nap and lock your phone.",
-                style = MaterialTheme.typography.bodySmall,
-            )
+        }
+    }
+}
+
+@Composable
+private fun SwipeAlarm(alarm: Alarm, remove: () -> Unit, content: @Composable () -> Unit) {
+    var offset by remember(alarm) { mutableFloatStateOf(0f) }
+    var dragging by remember(alarm) { mutableStateOf(false) }
+    val position by
+        animateFloatAsState(
+            offset,
+            animationSpec = tween(if (dragging) 0 else 180),
+            label = "Alarm row",
+        )
+    val latestRemove by rememberUpdatedState(remove)
+    Box(
+        Modifier.fillMaxWidth().clipToBounds().pointerInput(alarm) {
+            if (alarm.phase == Phase.RINGING) return@pointerInput
+            fun reset() {
+                dragging = false
+                offset = 0f
+            }
+            detectHorizontalDragGestures(
+                onDragStart = { dragging = true },
+                onDragCancel = ::reset,
+                onDragEnd = {
+                    val delete = shouldDeleteAlarm(offset, size.width)
+                    reset()
+                    if (delete) latestRemove()
+                },
+            ) { event, dx ->
+                event.consume()
+                offset = (offset + dx).coerceIn(-size.width.toFloat(), 0f)
+            }
+        }
+    ) {
+        Box(
+            Modifier.matchParentSize()
+                .background(MaterialTheme.colorScheme.error)
+                .padding(end = 22.dp),
+            Alignment.CenterEnd,
+        ) {
+            Text("Delete", color = MaterialTheme.colorScheme.onError)
+        }
+        Box(Modifier.graphicsLayer { translationX = if (dragging) offset else position }) {
+            content()
         }
     }
 }

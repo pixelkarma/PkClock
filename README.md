@@ -8,9 +8,9 @@ By **pixelkarma** · [Download Android APK](https://github.com/pixelkarma/PkCloc
 
 Allow notifications, exact alarms and full-screen alerts when prompted. Check the system alarm volume and Do Not Disturb settings. Try a short alarm with the screen locked before relying on it. On an unlocked phone, tap the ringing notification to open the dial.
 
-The inner dots mark alarms in the next 12 hours. The outer dots cover the following 12 hours. Swipe left to delete. Skip next preserves a weekly schedule and can be undone until the skipped time.
+The inner dots mark alarms in the next 12 hours. The outer dots cover the following 12 hours. Swipe left at least halfway across a row to delete it. Skip next preserves a weekly schedule and can be undone until the skipped time.
 
-Tap the center to snooze. Drag the dot around the dial in either direction to dismiss. Heavy sleeper retries until dismissed. Shorter snoozes are optional for every preset. A one-time alarm disappears after dismissal or its last unanswered attempt.
+Tap the center to snooze. Drag the arrow around the dial in either direction to dismiss. Persistent retries until dismissed. Shorter snoozes are optional for every preset. A one-time alarm disappears after dismissal or its last unanswered attempt.
 
 ## Building
 

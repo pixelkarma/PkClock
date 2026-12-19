@@ -1,14 +1,10 @@
 package com.pixelkarma.pkclock
 
-import android.app.Activity
 import android.app.DatePickerDialog
-import android.content.Intent
 import android.media.*
-import android.net.Uri
 import android.text.format.DateFormat
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.*
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.*
@@ -188,39 +184,7 @@ private fun Options(
         val sample = remember { Alarm(title = title, alert = a) }
         AlarmPreview(store, sample) { preview = false }
     }
-    val document =
-        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null)
-                runCatching {
-                        ctx.contentResolver.takePersistableUriPermission(
-                            uri,
-                            Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                        )
-                        set(a.copy(sound = uri.toString()))
-                    }
-                    .onFailure {
-                        android.widget.Toast.makeText(
-                                ctx,
-                                "Choose a local audio file with lasting access",
-                                android.widget.Toast.LENGTH_LONG,
-                            )
-                            .show()
-                    }
-        }
-    val picker =
-        rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-            if (it.resultCode == Activity.RESULT_OK) {
-                val uri =
-                    it.data?.let { data ->
-                        androidx.core.content.IntentCompat.getParcelableExtra(
-                            data,
-                            RingtoneManager.EXTRA_RINGTONE_PICKED_URI,
-                            Uri::class.java,
-                        )
-                    }
-                if (uri != null) set(a.copy(sound = uri.toString()))
-            }
-        }
+    var presetRevision by rememberSaveable { mutableIntStateOf(0) }
     val selected = presets.values.indexOf(a)
     Spacer(Modifier.height(18.dp))
     HighlightFrame {
@@ -229,69 +193,39 @@ private fun Options(
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
         )
-        Choices(presets.keys.toList(), selected) { set(presets.values.elementAt(it)) }
+        Choices(presets.keys.toList(), selected) {
+            presetRevision++
+            set(presets.values.elementAt(it))
+        }
     }
     Spacer(Modifier.height(12.dp))
     PhoneVolume()
     Spacer(Modifier.height(16.dp))
-    val sounds = listOf("", "bloom", "pulse", "silent")
-    val soundLabel =
-        when (a.sound) {
-            "" -> "Default"
-            "bloom" -> "Bloom"
-            "pulse" -> "Pulse"
-            "silent" -> "Silent"
-            else ->
-                remember(a.sound) {
-                    runCatching {
-                            RingtoneManager.getRingtone(ctx, Uri.parse(a.sound))?.getTitle(ctx)
-                        }
-                        .getOrNull() ?: "Custom sound"
+    key(presetRevision) {
+        val soundLabel = soundTitle(a.sound)
+        DetailGroup(
+            "Sound",
+            if (a.sound == "silent") soundLabel
+            else "$soundLabel · ${a.volume}%" + if (a.fade > 0) " · ${a.fade} sec fade-in" else "",
+        ) {
+            ToneSelector(a.sound, soundLabel, preview) { set(a.copy(sound = it)) }
+            if (a.sound != "silent") {
+                Range(if (nap) "Nap volume" else "This alarm’s volume", a.volume, 1..100, "%") {
+                    set(a.copy(volume = it))
                 }
-        }
-    DetailGroup(
-        "Sound",
-        if (a.sound == "silent") soundLabel
-        else "$soundLabel · ${a.volume}%" + if (a.fade > 0) " · ${a.fade} sec fade-in" else "",
-    ) {
-        Choices(listOf("Default", "Bloom", "Pulse", "Silent"), sounds.indexOf(a.sound)) {
-            set(a.copy(sound = sounds[it]))
-        }
-        Row {
-            TextButton({
-                runCatching {
-                        picker.launch(
-                            Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
-                                .putExtra(
-                                    RingtoneManager.EXTRA_RINGTONE_TYPE,
-                                    RingtoneManager.TYPE_ALARM,
-                                )
-                                .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
-                        )
-                    }
-                    .onFailure { document.launch(arrayOf("audio/*")) }
-            }) {
-                Text("System tones")
+                Range("Fade in", a.fade, 0..60, " sec") { set(a.copy(fade = it)) }
             }
-            TextButton({ document.launch(arrayOf("audio/*")) }) { Text("Audio file") }
         }
-        if (a.sound !in sounds) Text(soundLabel, style = MaterialTheme.typography.labelLarge)
-        if (a.sound != "silent") {
-            Range(if (nap) "Nap volume" else "This alarm’s volume", a.volume, 1..100, "%") {
-                set(a.copy(volume = it))
-            }
-            Range("Fade in", a.fade, 0..60, " sec") { set(a.copy(fade = it)) }
+        val patterns = listOf("Off", "Steady", "Bursts")
+        val strength = ctx.getSystemService(android.os.Vibrator::class.java).hasAmplitudeControl()
+        DetailGroup("Vibration", patterns[a.pattern]) {
+            Choices(patterns, a.pattern) { set(a.copy(pattern = it)) }
+            if (a.pattern != 0 && strength)
+                Range("Strength", a.strength, 1..255, "") { set(a.copy(strength = it)) }
         }
+        SnoozeOptions(a, set)
+        RingOptions(a, set)
     }
-    val patterns = listOf("Off", "Steady", "Bursts")
-    val strength = ctx.getSystemService(android.os.Vibrator::class.java).hasAmplitudeControl()
-    DetailGroup("Vibration", patterns[a.pattern]) {
-        Choices(patterns, a.pattern) { set(a.copy(pattern = it)) }
-        if (a.pattern != 0 && strength)
-            Range("Strength", a.strength, 1..255, "") { set(a.copy(strength = it)) }
-    }
-    SnoozeOptions(a, set)
-    RingOptions(a, set)
     if (a.snooze > 0 || a.retries != 0) {
         HorizontalDivider()
         Toggle("Intensify after snoozes or retries", a.escalate) { set(a.copy(escalate = it)) }
@@ -314,12 +248,11 @@ private fun Options(
 }
 
 @Composable
-private fun AlarmDate(a: Alarm, change: (LocalDate?) -> Unit) {
+private fun AlarmDate(a: Alarm, change: (LocalDate) -> Unit) {
     val context = LocalContext.current
     val current = now()
     val next = a.schedule(current)?.let { local(it.due) }
     val today = current.toLocalDate()
-    val format = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy")
     var picking by rememberSaveable { mutableStateOf(false) }
     if (picking) {
         DisposableEffect(context) {
@@ -368,9 +301,12 @@ private fun AlarmDate(a: Alarm, change: (LocalDate?) -> Unit) {
             )
             Column(Modifier.weight(1f)) {
                 Text(
-                    if (a.repeating) "Start date" else "Alarm date",
+                    if (next == null) "Choose a future date or time"
+                    else if (a.repeating) "Start date" else "Alarm date",
                     style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color =
+                        if (next == null) MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
                     "$dateTitle, ${date.format(DateTimeFormatter.ofPattern("MMM d, yyyy"))}",
@@ -385,33 +321,12 @@ private fun AlarmDate(a: Alarm, change: (LocalDate?) -> Unit) {
             )
         }
     }
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val day =
-            when (next?.toLocalDate()) {
-                today -> "today"
-                today.plusDays(1) -> "tomorrow"
-                else -> next?.format(format)
-            }
-        Text(
-            if (next == null) "Choose a future date or time"
-            else "Rings $day at ${context.format(next.toLocalTime())}",
-            modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.bodyMedium,
-            color =
-                if (next == null) MaterialTheme.colorScheme.error
-                else MaterialTheme.colorScheme.primary,
-        )
-        if (a.start != null) TextButton({ change(null) }) { Text("Reset date") }
-    }
 }
 
 @Composable
 private fun Schedule(a: Alarm, change: (Alarm) -> Unit) {
     var rememberedDays by rememberSaveable { mutableStateOf(a.days.toIntArray()) }
-    Section("Schedule")
+    Spacer(Modifier.height(12.dp))
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
         listOf("Once", "Weekly").forEachIndexed { index, label ->
             SegmentedButton(
@@ -510,29 +425,30 @@ fun Editor(store: Store, initial: Alarm, refresh: Int, close: () -> Unit) {
                 if (old == null) "New alarm" else "Edit alarm",
                 style = MaterialTheme.typography.titleMedium,
             )
-            Button({
-                val result = a.copy(title = a.title.trim()).schedule(ZonedDateTime.now())
-                when {
-                    !store.exact -> error = "Allow exact alarms first"
-                    result == null -> error = "Choose a future date and time"
-                    a.alert.sound == "silent" && a.alert.pattern == 0 ->
-                        error = "Select sound or vibration"
-                    else -> {
-                        store.change(old, result)
-                        close()
+            val validTime = a.schedule(now()) != null
+            Button(
+                enabled = validTime,
+                onClick = {
+                    val result =
+                        a.copy(title = a.title.trim()).schedule(ZonedDateTime.now())
+                            ?: return@Button
+                    when {
+                        !store.exact -> error = "Allow exact alarms first"
+                        a.alert.sound == "silent" && a.alert.pattern == 0 ->
+                            error = "Select sound or vibration"
+                        else -> {
+                            store.change(old, result)
+                            close()
+                        }
                     }
-                }
-            }) {
+                },
+            ) {
                 Text("Save")
             }
         }
         Access(store, refresh)
         if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
         Column(Modifier.verticalScroll(rememberScrollState())) {
-            TimeWheels(a.time) {
-                a = a.copy(time = it)
-                error = ""
-            }
             OutlinedTextField(
                 a.title,
                 { a = a.copy(title = it.take(100)) },
@@ -540,6 +456,11 @@ fun Editor(store: Store, initial: Alarm, refresh: Int, close: () -> Unit) {
                 label = { Text("Title (optional)") },
                 singleLine = true,
             )
+            Spacer(Modifier.height(12.dp))
+            TimeWheels(a.time) {
+                a = a.copy(time = it)
+                error = ""
+            }
             Schedule(a) {
                 a = it
                 error = ""

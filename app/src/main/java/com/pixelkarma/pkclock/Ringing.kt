@@ -107,15 +107,8 @@ class Playback(private val context: Context) {
             }
         }
         if (a.sound == "silent") return
-        val bloom = Uri.parse("android.resource://${context.packageName}/${R.raw.bloom}")
-        val source =
-            when {
-                level >= 3 || a.sound == "pulse" ->
-                    Uri.parse("android.resource://${context.packageName}/${R.raw.pulse}")
-                a.sound == "bloom" -> bloom
-                a.sound.isEmpty() -> RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                else -> Uri.parse(a.sound)
-            }
+        val bloom = context.toneUri("bloom")
+        val source = context.toneUri(if (level >= 3) "pulse" else a.sound)
         val volume = minOf(100, a.volume + level * 10) / 100f
         fun prepare(uri: Uri) {
             val p = MediaPlayer()
