@@ -44,6 +44,8 @@ fun point(center: Offset, r: Float, degrees: Float): Offset {
 fun Face(store: Store, time: ZonedDateTime, modifier: Modifier) {
     val ink = MaterialTheme.colorScheme.onSurface
     val accent = MaterialTheme.colorScheme.primary
+    val amDot = Color(0xFF2EAD63)
+    val pmDot = Color(0xFFE77D24)
     val face = store.face
     val paper = MaterialTheme.colorScheme.surfaceContainerLow
     val text =
@@ -139,9 +141,9 @@ fun Face(store: Store, time: ZonedDateTime, modifier: Modifier) {
         for (a in store.alarms) {
             val delta = a.due - time.toInstant().toEpochMilli()
             if (delta !in 1L..86400000L || a.phase == Phase.RINGING) continue
-            val t = local(a.due)
+            val t = local(a.due, time.zone)
             drawCircle(
-                accent,
+                if (t.hour < 12) amDot else pmDot,
                 r * .024f,
                 pos(if (delta <= 43200000) .918f else .975f, (t.hour % 12) * 30f + t.minute * .5f),
             )
