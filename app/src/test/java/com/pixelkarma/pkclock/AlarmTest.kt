@@ -12,6 +12,30 @@ class AlarmTest {
     private val millis = now.toInstant().toEpochMilli()
 
     @Test
+    fun legacyRetrySettingsFitTheEditor() {
+        val legacy = Alert(pause = 2, retries = -1, escalate = false, ring = 3)
+        assertEquals(Alert(retries = 10, ring = 3), legacy.forEditor())
+        assertEquals(1, legacy.copy(retries = 0).forEditor().retries)
+        assertEquals(10, legacy.copy(retries = 20).forEditor().retries)
+    }
+
+    @Test
+    fun standardRetriesImmediatelyAndIntensifies() {
+        assertEquals(presets.getValue("Standard"), alarm.alert)
+        val first = advance(listOf(alarm.copy(due = millis)), now)
+        assertEquals(millis + 1800000, first.single().due)
+        val retry = advance(first, now.plusMinutes(30))
+        assertEquals(Phase.RINGING, retry.single().phase)
+        assertEquals(1, retry.single().level)
+        assertTrue(advance(retry, now.plusMinutes(60)).isEmpty())
+        for (preset in presets.values) {
+            assertTrue(preset.retries in 1..10)
+            assertEquals(0, preset.pause)
+            assertTrue(preset.escalate)
+        }
+    }
+
+    @Test
     fun deleteRequiresHalfTheRowToTheLeft() {
         assertFalse(shouldDeleteAlarm(-4f, 400))
         assertFalse(shouldDeleteAlarm(-199.9f, 400))
@@ -25,7 +49,7 @@ class AlarmTest {
     fun presetNamesKeepTheirExistingBehavior() {
         assertEquals(listOf("Gentle", "Standard", "Louder", "Persistent"), presets.keys.toList())
         assertEquals(10, presets.getValue("Louder").retries)
-        assertEquals(-1, presets.getValue("Persistent").retries)
+        assertEquals(10, presets.getValue("Persistent").retries)
     }
 
     @Test
@@ -54,10 +78,10 @@ class AlarmTest {
 
     @Test
     fun stopAndUnlimitedModesHaveDistinctSummaries() {
-        assertEquals("Ring for 3 min, then stop", Alert(retries = 0).ringSummary())
+        assertEquals("Ring for 3 min, then stop", Alert(ring = 3, retries = 0).ringSummary())
         assertEquals(
             "Ring for 3 min, wait 2 min and repeat until dismissed",
-            Alert(retries = -1).ringSummary(),
+            Alert(ring = 3, pause = 2, retries = -1).ringSummary(),
         )
     }
 
@@ -177,9 +201,9 @@ class AlarmTest {
         val b = Alarm(due = millis)
         val first = advance(listOf(a, b), now)
         assertEquals(listOf(Phase.RINGING, Phase.READY), first.map { it.phase })
-        val next = advance(first, now.plusMinutes(3))
+        val next = advance(first, now.plusMinutes(30))
         assertEquals(listOf(Phase.RETRY, Phase.RINGING), next.map { it.phase })
-        assertEquals(millis + 360000, next.last().due)
+        assertEquals(millis + 3600000, next.last().due)
     }
 
     @Test

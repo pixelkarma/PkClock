@@ -199,8 +199,7 @@ private fun Options(
         }
     }
     Spacer(Modifier.height(12.dp))
-    PhoneVolume()
-    Spacer(Modifier.height(16.dp))
+    if (nap) PhoneVolume()
     key(presetRevision) {
         val soundLabel = soundTitle(a.sound)
         DetailGroup(
@@ -210,34 +209,34 @@ private fun Options(
         ) {
             ToneSelector(a.sound, soundLabel, preview) { set(a.copy(sound = it)) }
             if (a.sound != "silent") {
-                Range(if (nap) "Nap volume" else "This alarm’s volume", a.volume, 1..100, "%") {
-                    set(a.copy(volume = it))
-                }
-                Range("Fade in", a.fade, 0..60, " sec") { set(a.copy(fade = it)) }
+                SelectorPair(
+                    first = {
+                        Pills(if (nap) "Nap volume" else "Alarm volume", a.volume, listOf(50, 85, 100)) {
+                            set(a.copy(volume = it))
+                        }
+                    },
+                    second = {
+                        Pills("Fade in", a.fade, listOf(30, 10, 5), listOf("Slow", "Normal", "Fast")) {
+                            set(a.copy(fade = it))
+                        }
+                    },
+                )
             }
         }
         val patterns = listOf("Off", "Steady", "Bursts")
         val strength = ctx.getSystemService(android.os.Vibrator::class.java).hasAmplitudeControl()
         DetailGroup("Vibration", patterns[a.pattern]) {
-            Choices(patterns, a.pattern) { set(a.copy(pattern = it)) }
-            if (a.pattern != 0 && strength)
-                Range("Strength", a.strength, 1..255, "") { set(a.copy(strength = it)) }
+            val patternControl: @Composable () -> Unit = {
+                Pills("Vibration", a.pattern, listOf(0, 1, 2), patterns) { set(a.copy(pattern = it)) }
+            }
+            if (strength && a.pattern != 0) {
+                SelectorPair(patternControl) {
+                    Pills("Strength", a.strength, listOf(128, 180, 255)) { set(a.copy(strength = it)) }
+                }
+            } else patternControl()
         }
         SnoozeOptions(a, set)
         RingOptions(a, set)
-    }
-    if (a.snooze > 0 || a.retries != 0) {
-        HorizontalDivider()
-        Toggle("Intensify after snoozes or retries", a.escalate) { set(a.copy(escalate = it)) }
-        if (a.escalate)
-            Text(
-                when {
-                    a.sound == "silent" -> "Vibration gets stronger. Sound stays off."
-                    a.pattern == 0 -> "Volume increases. Pulse plays from the fourth ring."
-                    else -> "Sound and vibration get stronger. Pulse plays from the fourth ring."
-                },
-                style = MaterialTheme.typography.bodySmall,
-            )
     }
     if (a.sound == "silent" && a.pattern == 0)
         Text("Choose a sound or turn on vibration.", color = MaterialTheme.colorScheme.error)
@@ -402,7 +401,7 @@ fun Editor(store: Store, initial: Alarm, refresh: Int, close: () -> Unit) {
     val old = remember { store.alarms.find { it.id == initial.id } }
     var a by
         rememberSaveable(stateSaver = alarmSaver) {
-            mutableStateOf(
+            val draft =
                 if (initial.phase != Phase.READY || initial.nap)
                     initial.copy(
                         time = local(initial.due).toLocalTime().withSecond(0).withNano(0),
@@ -410,8 +409,14 @@ fun Editor(store: Store, initial: Alarm, refresh: Int, close: () -> Unit) {
                         nap = false,
                     )
                 else initial
-            )
+            mutableStateOf(draft.copy(alert = draft.alert.forEditor()))
         }
+    var expanded by rememberSaveable {
+        mutableStateOf(
+            old != null || initial.title.isNotBlank() || initial.repeating ||
+                initial.start != null || initial.alert != Alert()
+        )
+    }
     var error by rememberSaveable { mutableStateOf("") }
     BackHandler { close() }
     Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 18.dp)) {
@@ -448,18 +453,26 @@ fun Editor(store: Store, initial: Alarm, refresh: Int, close: () -> Unit) {
         }
         Access(store, refresh)
         if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            OutlinedTextField(
-                a.title,
-                { a = a.copy(title = it.take(100)) },
-                Modifier.fillMaxWidth(),
-                label = { Text("Title (optional)") },
-                singleLine = true,
-            )
+        Column(Modifier.verticalScroll(rememberScrollState())) content@{
+            PhoneVolume()
             Spacer(Modifier.height(12.dp))
+            if (expanded) {
+                OutlinedTextField(
+                    a.title,
+                    { a = a.copy(title = it.take(100)) },
+                    Modifier.fillMaxWidth(),
+                    label = { Text("Title (optional)") },
+                    singleLine = true,
+                )
+                Spacer(Modifier.height(12.dp))
+            }
             TimeWheels(a.time) {
                 a = a.copy(time = it)
                 error = ""
+            }
+            if (!expanded) {
+                OutlinedButton({ expanded = true }, Modifier.fillMaxWidth()) { Text("More options") }
+                return@content
             }
             Schedule(a) {
                 a = it
@@ -491,7 +504,7 @@ fun Nap(store: Store, refresh: Int, close: () -> Unit) {
                     restore = { JSONObject(it).alert() },
                 )
         ) {
-            mutableStateOf(store.napAlert)
+            mutableStateOf(store.napAlert.forEditor())
         }
     val ctx = LocalContext.current
     BackHandler { close() }

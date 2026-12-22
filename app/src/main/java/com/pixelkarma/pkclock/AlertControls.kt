@@ -8,6 +8,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -148,12 +152,13 @@ internal fun Range(
     value: Int,
     range: IntRange,
     unit: String,
+    zeroLabel: String = "Off",
     change: (Int) -> Unit,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f))
         Text(
-            if (value == 0 && range.first == 0) "Off" else "$value$unit",
+            if (value == 0 && range.first == 0) zeroLabel else "$value$unit",
             color = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.SemiBold,
         )
@@ -169,58 +174,76 @@ internal fun Range(
 
 @Composable
 internal fun SnoozeOptions(a: Alert, set: (Alert) -> Unit) {
-    var previous by rememberSaveable { mutableIntStateOf(5) }
     val summary =
-        if (a.snooze == 0) "Off"
+        if (a.snooze == 0) "Never"
         else "${a.snooze} min · Up to ${a.limit} " + if (a.limit == 1) "snooze" else "snoozes"
     DetailGroup("Snooze", summary) {
-        Toggle("Allow snooze", a.snooze > 0) {
-            if (!it) previous = a.snooze
-            set(a.copy(snooze = if (it) previous else 0))
-        }
+        Range("Snooze for", a.snooze, 0..30, " min", "Never") { set(a.copy(snooze = it)) }
         if (a.snooze > 0) {
-            Range("Snooze for", a.snooze, 1..30, " min") { set(a.copy(snooze = it)) }
             Range("Maximum snoozes", a.limit, 1..MAX_SNOOZES, "") { set(a.copy(limit = it)) }
-            Toggle("Shorten each snooze by 20%", a.shorter) { set(a.copy(shorter = it)) }
-            if (a.shorter) Text("Minimum 1 minute", style = MaterialTheme.typography.bodySmall)
+            Toggle("Snoozes get shorter", a.shorter) { set(a.copy(shorter = it)) }
         }
     }
 }
 
 @Composable
 internal fun RingOptions(a: Alert, set: (Alert) -> Unit) {
-    DetailGroup("Ringing & retries", a.ringSummary()) {
+    DetailGroup("Until dismissed", a.ringSummary()) {
         Range("Ring for", a.ring, 1..30, " min") { set(a.copy(ring = it)) }
-        Text("If you don’t respond", style = MaterialTheme.typography.labelLarge)
-        Choices(
-            listOf("Stop", "Ring again", "Until dismissed"),
-            when {
-                a.retries == 0 -> 0
-                a.retries < 0 -> 2
-                else -> 1
-            },
-        ) {
-            set(
-                a.copy(
-                    retries =
-                        when (it) {
-                            0 -> 0
-                            1 -> maxOf(a.retries, 1)
-                            else -> -1
-                        }
-                )
-            )
+        Range("Try again", a.retries, 1..10, if (a.retries == 1) " time" else " times") {
+            set(a.copy(retries = it))
         }
-        if (a.retries != 0) {
-            Spacer(Modifier.height(8.dp))
-            Range("Wait before ringing again", a.pause, 1..15, " min") { set(a.copy(pause = it)) }
-            if (a.retries > 0)
-                Range("Extra rings", a.retries, 1..20, "") { set(a.copy(retries = it)) }
+        Text(
+            "After the last ring, you’ll get a missed alarm notification.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+}
+
+@Composable
+internal fun SelectorPair(first: @Composable () -> Unit, second: @Composable () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth >= 312.dp * LocalDensity.current.fontScale) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f)) { first() }
+                Column(Modifier.weight(1f)) { second() }
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                first()
+                second()
+            }
         }
-        if (a.retries >= 0)
-            Text(
-                "After the last ring, you’ll get a missed alarm notification.",
-                style = MaterialTheme.typography.bodySmall,
-            )
+    }
+}
+
+@Composable
+internal fun Pills(
+    label: String,
+    value: Int,
+    values: List<Int>,
+    labels: List<String> = listOf("Low", "Medium", "High"),
+    choose: (Int) -> Unit,
+) {
+    val selected = values.minBy { kotlin.math.abs(value - it) }
+    val colors = MaterialTheme.colorScheme
+    Text(label, style = MaterialTheme.typography.labelLarge)
+    Row(
+        Modifier.fillMaxWidth().selectableGroup().clip(CircleShape)
+            .background(colors.surfaceContainerHigh).padding(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        labels.forEachIndexed { index, name ->
+            val active = selected == values[index]
+            Box(
+                Modifier.weight(name.length + 3f).heightIn(min = 48.dp).clip(CircleShape)
+                    .background(if (active) colors.primary else colors.surfaceContainerHigh)
+                    .selectable(active, role = Role.RadioButton) { choose(values[index]) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(name, style = MaterialTheme.typography.labelSmall,
+                    color = if (active) colors.onPrimary else colors.onSurface)
+            }
+        }
     }
 }

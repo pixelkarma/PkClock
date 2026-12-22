@@ -175,6 +175,7 @@ internal fun ToneSelector(
     LifecycleResumeEffect(Unit) { onPauseOrDispose { playing = null } }
     LaunchedEffect(preview) { if (preview) playing = null }
     if (!preview) playing?.let { Sample(it) { playing = null } }
+    @Suppress("UNUSED_VARIABLE") // Keep the document picker available for a future audio-file action.
     val file =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null)
@@ -225,20 +226,6 @@ internal fun ToneSelector(
                 )
             }
             if (sound != "silent") SampleButton(label, playing == sound) { toggle(sound) }
-        }
-    }
-    Row {
-        TextButton({
-            playing = null
-            picking = true
-        }) {
-            Text("Choose tone")
-        }
-        TextButton({
-            playing = null
-            file.launch(arrayOf("audio/*"))
-        }) {
-            Text("Audio file")
         }
     }
     if (picking) {

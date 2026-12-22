@@ -24,19 +24,26 @@ data class Alert(
     val snooze: Int = 5,
     val limit: Int = MAX_SNOOZES,
     val shorter: Boolean = false,
-    val escalate: Boolean = false,
-    val ring: Int = 3,
-    val pause: Int = 2,
+    val escalate: Boolean = true,
+    val ring: Int = 30,
+    val pause: Int = 0,
     val retries: Int = 1,
+)
+
+// Keep existing schedules intact until the user saves an edited alarm.
+fun Alert.forEditor() = copy(
+    pause = 0,
+    escalate = true,
+    retries = if (retries < 0) 10 else retries.coerceIn(1, 10),
 )
 
 val presets =
     linkedMapOf(
-        "Gentle" to Alert(volume = 50, fade = 30, pattern = 0, retries = 0),
+        "Gentle" to Alert(volume = 50, fade = 30, pattern = 0),
         "Standard" to Alert(),
-        "Louder" to Alert(escalate = true, retries = 10),
+        "Louder" to Alert(volume = 100, retries = 10),
         "Persistent" to
-            Alert(volume = 90, fade = 5, pattern = 2, escalate = true, pause = 1, retries = -1),
+            Alert(volume = 100, fade = 5, pattern = 2, strength = 255, retries = 10),
     )
 
 data class Alarm(
@@ -169,6 +176,8 @@ fun advance(
 
 fun Alert.ringSummary(): String {
     val first = "Ring for $ring min"
+    if (pause == 0 && retries > 0)
+        return "$first · Retry immediately " + if (retries == 1) "once" else "$retries times"
     return when (retries) {
         0 -> "$first, then stop"
         1 -> "$first, wait $pause min, then ring once more"
